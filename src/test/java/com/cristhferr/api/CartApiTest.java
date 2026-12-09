@@ -472,69 +472,71 @@ class CartApiTest extends ApiTestBase {
     }
 
     @Test
-void rejeitaProdutoInexistente() {
-    int productId = Integer.MAX_VALUE;
+    void rejeitaProdutoInexistente() {
+        int productId = Integer.MAX_VALUE;
 
-    given()
-            .spec(api)
-            .body(Map.of(
-                    "product_id", productId,
-                    "quantity", 1
-            ))
-            .when()
-            .post("/cart")
-            .then()
-            .log().ifValidationFails()
-            .statusCode(404)
-            .contentType("application/json")
-            .body("data", nullValue())
-            .body("mensagens", hasItem(containsString("Produto não encontrado")));
-}
+        given()
+                .spec(api)
+                .body(Map.of(
+                        "product_id", productId,
+                        "quantity", 1
+                ))
+                .when()
+                .post("/cart")
+                .then()
+                .log().ifValidationFails()
+                .statusCode(404)
+                .contentType("application/json")
+                .body("data", nullValue())
+                .body("mensagens", hasItem(containsString("Produto não encontrado")));
+    }
 
+    @Test
+    void segundaExclusaoDoItemRetornaNotFound() {
+        int productId = firstCatalogProductNotInCart(1);
 
-@Test
-void segundaExclusaoDoItemRetornaNotFound() {
-    int productId = firstCatalogProductNotInCart(1);
+        Response addResponse = given()
+                .spec(api)
+                .body(Map.of(
+                        "product_id", productId,
+                        "quantity", 1
+                ))
+                .when()
+                .post("/cart");
 
-    Response addResponse = given()
-            .spec(api)
-            .body(Map.of(
-                    "product_id", productId,
-                    "quantity", 1
-            ))
-            .when()
-            .post("/cart");
+        addResponse.then()
+                .log().ifValidationFails()
+                .statusCode(anyOf(equalTo(200), equalTo(201)))
+                .body("data.id", greaterThan(0));
 
-    addResponse.then()
-            .log().ifValidationFails()
-            .statusCode(anyOf(equalTo(200), equalTo(201)))
-            .body("data.id", greaterThan(0));
+        int cartItemId = addResponse.jsonPath().getInt("data.id");
+        boolean itemDeleted = false;
 
-    int cartItemId = addResponse.jsonPath().getInt("data.id");
+        try {
+            deleteCartItem(cartItemId);
+            itemDeleted = true;
 
-    deleteCartItem(cartItemId); // primeira exclusão
+            given()
+                    .spec(api)
+                    .pathParam("id", cartItemId)
+                    .when()
+                    .delete("/cart/{id}")
+                    .then()
+                    .log().ifValidationFails()
+                    .statusCode(404);
 
-    given()
-            .spec(api)
-            .pathParam("id", cartItemId)
-            .when()
-            .delete("/cart/{id}") // segunda tentativa
-            .then()
-            .log().ifValidationFails()
-            .statusCode(404);
-
-    given()
-            .spec(api)
-            .when()
-            .get("/cart")
-            .then()
-            .log().ifValidationFails()
-            .statusCode(anyOf(equalTo(200), equalTo(404)))
-            .body("data.id", not(hasItem(cartItemId)));
-}
-
-
-
-
-
+            given()
+                    .spec(api)
+                    .when()
+                    .get("/cart")
+                    .then()
+                    .log().ifValidationFails()
+                    .statusCode(anyOf(equalTo(200), equalTo(404)))
+                    .body("data.id", not(hasItem(cartItemId)));
+        } finally {
+            if (cartItemId > 0 && !itemDeleted) {
+                cleanupCartItemIfPresent(cartItemId);
+            }
+        }
+    }
 }
